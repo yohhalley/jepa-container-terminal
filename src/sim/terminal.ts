@@ -140,6 +140,7 @@ export class Terminal {
     this.scheduleClock();
     this.assignCrews();
     // A closed block opens again: trucks parked for its boxes go back to work.
+    if (this.cfg.fork) this.ev.schedule(this.cfg.fork.at, () => this.applyFork());
     for (const c of this.cfg.closures) this.ev.schedule(c.to, () => this.trucks.forEach((t) => t.parked && t.state === 'waiting' && this.wakeTruck(t)));
   }
 
@@ -203,7 +204,8 @@ export class Terminal {
   private assignCrews(): void {
     const c = this.cfg.crews;
     const perDay = Math.max(1, Math.round(24 / this.cfg.shiftH));
-    const rng = stream(this.cfg.seed, 'crew', String(this.shift));
+    const f = this.cfg.fork;
+    const rng = f && this.now >= f.at ? stream(this.cfg.seed, 'crew', String(this.shift), `fork${f.id}`) : stream(this.cfg.seed, 'crew', String(this.shift));
     // rtgGangs is written for a 12-RTG fleet (two blocks each); a fleet of single-block RTGs orders twice as many.
     const base = c.rtgGangs[(this.shift % perDay) % c.rtgGangs.length] ?? 12;
     const regular = this.rtgs.filter((r) => !r.spare);
@@ -301,6 +303,32 @@ export class Terminal {
           g.lastCompletion = Math.max(g.lastCompletion, this.now);
           this.rtgNext(g);
         }
+      }
+    }
+  }
+
+  /** See SimConfig.fork: from now on, future disruptions come from fresh streams. */
+  private applyFork(): void {
+    const { at, id } = this.cfg.fork!;
+    const key = `fork${id}`;
+    // Operational luck from now on too (handling times, slot choices): fresh per-machine and yard streams.
+    for (const eq of this.allEquipment()) this.opsRng.set(eq.id, stream(this.cfg.seed, 'ops', key, eq.id));
+    this.yardRngCache = stream(this.cfg.seed, 'yard', key);
+    for (const eq of this.allEquipment()) {
+      eq.luck = stream(this.cfg.seed, 'equipment', eq.id, key);
+      // Time to the next breakdown is exponential (memoryless), so redrawing it from now is a fair fresh draw.
+      if (eq.state !== 'broken' && eq.nextBreakdownAt > at) eq.nextBreakdownAt = at + eq.luck.exp(this.breakdownSpec(eq.kind).mtbfH * 3600);
+    }
+    const w = this.cfg.weather;
+    this.storms = this.storms.filter((s) => s.start <= at);
+    if (w.stormsPerWeek > 0) {
+      const rng = stream(this.cfg.seed, 'weather', key);
+      const horizon = this.cfg.weeks * 7 * 86400;
+      let t = at + rng.exp((7 * 86400) / w.stormsPerWeek);
+      while (t < horizon) {
+        const end = t + rng.range(...w.durationH) * 3600;
+        this.storms.push({ id: `ST${this.storms.length + 1}F${id}`, start: Math.round(t), end: Math.round(end), windKph: Math.round(rng.range(...w.windKph)) });
+        t = end + rng.exp((7 * 86400) / w.stormsPerWeek);
       }
     }
   }

@@ -55,4 +55,58 @@ KPIs per window: `moves` completed, `moves_per_qc_h` (moves per QC-hour not idle
 
 ## What it does not say yet
 
-The "signal" share includes disruptions that have not happened yet at forecast time: a crane that breaks two hours into the shift is part of the week D, but nobody can know it at the start of the shift. So R2 max here is an upper bound for a forecast made at the start of the window, and the noise share a lower bound. Measuring the second source needs a fork: run the week to time t, then replay from t with fresh future breakdowns and storms (a new disruption stream after t). That is the next change to the simulator.
+The "signal" share includes disruptions that have not happened yet at forecast time: a crane that breaks two hours into the shift is part of the week D, but nobody can know it at the start of the shift. So R2 max here is an upper bound for a forecast made at the start of the window, and the noise share a lower bound. Measuring the second source needs a fork: run the week to time t, then replay from t with fresh future breakdowns and storms (a new disruption stream after t). That is what `--fork` does, below.
+
+## With unforeseen disruptions: the fork (`--fork`)
+
+`scripts/noise-floor.ts --fork 20 8 7` keeps each week up to a fork time (06:00 on days 2, 4 and 6) and replays what
+follows 8 times with everything drawn afresh: breakdowns and repairs, storms, crew turnout and operational luck
+(`SimConfig.fork`). The state at the fork is identical; only the future differs. The spread is what nobody can know at
+the start of the shift or day, so **R2 max here is the ceiling for a forecast made at that moment** (the E3 target).
+1,440 runs, about 22 minutes on 3 cores. Results in `noise-floor-fork.json`.
+
+| Scenario | Window | KPI | Mean | SD total | SD noise | Noise share | R2 max | Detectable |
+|---|---|---|---|---|---|---|---|---|
+| grounded | shift | moves | 1222.4 | 382.1 | 150.1 | 15% | 0.85 | 50% |
+| grounded | shift | moves_per_qc_h | 19.0 | 4.0 | 2.5 | 39% | 0.61 | 38% |
+| grounded | shift | truck_wait_h | 176.5 | 43.4 | 16.8 | 15% | 0.85 | 57% |
+| grounded | shift | qc_wait_h | 28.5 | 9.1 | 3.4 | 14% | 0.86 | 68% |
+| grounded | shift | vessel_overrun_h | 3.0 | 5.1 | 1.8 | 13% | 0.87 | 85% |
+| grounded | shift | rolled_boxes | 4.3 | 22.9 | 8.0 | 12% | 0.88 | 97% |
+| grounded | day | moves | 4953.3 | 800.5 | 309.2 | 15% | 0.85 | 47% |
+| grounded | day | moves_per_qc_h | 18.8 | 1.7 | 1.4 | 68% | 0.32 | 8% |
+| grounded | day | truck_wait_h | 731.8 | 141.1 | 51.7 | 13% | 0.87 | 52% |
+| grounded | day | qc_wait_h | 122.0 | 25.2 | 7.4 | 9% | 0.91 | 65% |
+| grounded | day | vessel_overrun_h | 14.9 | 12.4 | 3.4 | 8% | 0.92 | 53% |
+| grounded | day | rolled_boxes | 6.9 | 25.3 | 1.3 | 0% | 1.00 | 90% |
+| overlap | shift | moves | 1440.1 | 335.1 | 175.6 | 27% | 0.73 | 50% |
+| overlap | shift | moves_per_qc_h | 19.0 | 3.9 | 2.4 | 37% | 0.63 | 45% |
+| overlap | shift | truck_wait_h | 213.8 | 41.8 | 18.7 | 20% | 0.80 | 47% |
+| overlap | shift | qc_wait_h | 33.4 | 7.9 | 3.9 | 25% | 0.75 | 55% |
+| overlap | shift | vessel_overrun_h | 5.4 | 8.3 | 1.6 | 4% | 0.96 | 60% |
+| overlap | shift | rolled_boxes | 2.7 | 7.8 | 5.2 | 46% | 0.54 | 60% |
+| overlap | day | moves | 5746.5 | 599.9 | 382.9 | 41% | 0.59 | 23% |
+| overlap | day | moves_per_qc_h | 18.5 | 1.7 | 1.3 | 55% | 0.45 | 23% |
+| overlap | day | truck_wait_h | 881.0 | 79.6 | 44.2 | 31% | 0.69 | 20% |
+| overlap | day | qc_wait_h | 146.7 | 16.2 | 8.6 | 28% | 0.72 | 33% |
+| overlap | day | vessel_overrun_h | 15.4 | 13.2 | 2.8 | 5% | 0.95 | 62% |
+| overlap | day | rolled_boxes | 10.4 | 19.5 | 2.8 | 2% | 0.98 | 83% |
+| heavy | shift | moves | 1038.9 | 334.8 | 200.0 | 36% | 0.64 | 32% |
+| heavy | shift | moves_per_qc_h | 15.5 | 3.5 | 2.9 | 68% | 0.32 | 22% |
+| heavy | shift | truck_wait_h | 187.3 | 51.1 | 23.1 | 20% | 0.80 | 37% |
+| heavy | shift | qc_wait_h | 31.2 | 9.3 | 5.3 | 32% | 0.68 | 40% |
+| heavy | shift | vessel_overrun_h | 8.1 | 15.9 | 5.3 | 11% | 0.89 | 82% |
+| heavy | shift | rolled_boxes | 2.6 | 15.8 | 0.9 | 0% | 1.00 | 97% |
+| heavy | day | moves | 4215.8 | 807.2 | 406.6 | 25% | 0.75 | 27% |
+| heavy | day | moves_per_qc_h | 15.4 | 2.0 | 1.5 | 59% | 0.41 | 5% |
+| heavy | day | truck_wait_h | 780.7 | 130.2 | 56.8 | 19% | 0.81 | 30% |
+| heavy | day | qc_wait_h | 129.0 | 22.2 | 10.7 | 23% | 0.77 | 25% |
+| heavy | day | vessel_overrun_h | 28.6 | 25.3 | 5.8 | 5% | 0.95 | 58% |
+| heavy | day | rolled_boxes | 15.1 | 43.7 | 8.1 | 3% | 0.97 | 88% |
+
+- **Unforeseen disruptions roughly triple the unknowable part.** For moves and waiting it rises from 2–9 % (luck only) to 9–41 %: a forecast at the start of a shift can explain at most 60–90 % of the variation in moves and waiting.
+- **Productivity per crane-hour is mostly unpredictable** (37–68 % noise): it depends on breakdowns and storms that have not happened yet. Not a good forecasting target.
+- **Vessel overrun and rolled cargo become very predictable** (2–13 % noise, one exception at 46 %): what overruns in the next shift or day is mostly decided by the vessels already alongside and the work left on them.
+- **The heavy-disruption and overlap scenarios are the least predictable**, as expected.
+
+Caveat: the total variance here comes from only 3 fork times × 20 weeks per scenario, so treat single numbers as ±0.1.

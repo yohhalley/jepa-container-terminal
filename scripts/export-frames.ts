@@ -15,6 +15,8 @@
 //     eq_fuel.u8       machine fuel, 0..255                    [T, machines]
 //     eq_pos.i16       machine x, y in metres                  [T, machines, 2]
 //   <out>/<scenario>/s<seed>/labels/labels.json   answer key and targets: never fed to the JEPA
+//   <out>/<scenario>/s<seed>/labels/kpi.f32       per frame: cumulative moves, cumulative rolled boxes, trucks
+//                                                  waiting, QCs waiting [T, 4] (targets for forecasting probes)
 //   <out>/index.json  the runs written
 // All arrays are little-endian, row-major; python/terminal_frames.py loads them with numpy.
 import { mkdirSync, writeFileSync, createWriteStream, type WriteStream } from 'node:fs';
@@ -61,6 +63,7 @@ export async function exportRun(scenario: string, seed: number, days: number, ou
   mkdirSync(join(dir, 'labels'), { recursive: true });
   const files = ['t.i32', 'block.f32', 'berth.f32', 'context.f32', 'eq_state.u8', 'eq_fuel.u8', 'eq_pos.i16'];
   const w = Object.fromEntries(files.map((f) => [f, writer(join(dir, 'frames', f))]));
+  const kpi = writer(join(dir, 'labels', 'kpi.f32'));
   const meta = frameMeta(sim);
   const end = days * 86400;
   let due = dueOut(sim);
@@ -80,9 +83,10 @@ export async function exportRun(scenario: string, seed: number, days: number, ou
     w['eq_state.u8'].push(f.eqState);
     w['eq_fuel.u8'].push(f.eqFuel);
     w['eq_pos.i16'].push(f.eqPos);
+    kpi.push(new Float32Array([sim.completedOrders.length, sim.rolledOrders.length, sim.trucks.filter((x) => x.state === 'waiting').length, sim.qcs.filter((x) => x.state === 'waiting').length]));
     T++;
   }
-  await Promise.all(Object.values(w).map((x) => x.end()));
+  await Promise.all([...Object.values(w).map((x) => x.end()), kpi.end()]);
   const shapes = {
     't.i32': [T],
     'block.f32': [T, meta.blocks.length, meta.features.block.length],
@@ -93,7 +97,7 @@ export async function exportRun(scenario: string, seed: number, days: number, ou
     'eq_pos.i16': [T, meta.equipment.length, 2],
   };
   writeFileSync(join(dir, 'frames', 'meta.json'), JSON.stringify({ scenario, seed, days, stepS: step, dueEveryS: DUE_EVERY_S, frames: T, shapes, ...meta }, null, 1));
-  writeFileSync(join(dir, 'labels', 'labels.json'), JSON.stringify({ scenario, seed, days, end: sim.now, ...runLabels(sim) }));
+  writeFileSync(join(dir, 'labels', 'labels.json'), JSON.stringify({ scenario, seed, days, end: sim.now, kpi: ['cum_moves', 'cum_rolled', 'trucks_waiting', 'qcs_waiting'], ...runLabels(sim) }));
   return { scenario, seed, frames: T, alarms: sim.alarms.length, dir };
 }
 

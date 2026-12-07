@@ -28,3 +28,20 @@ const ka = runOne('grounded', 2, 0, 2).shift;
 const kb = runOne('grounded', 2, 1, 2).shift;
 assert.notDeepEqual(ka, kb, 'operational luck changes the numbers');
 console.log(`noise floor: synthetic noise share ${r.noiseShare.toFixed(3)} (0.1 expected); replays keep disruptions, change operations`);
+
+// Fork: identical up to the fork time, a different future after it.
+{
+  const base = scenarioConfig('heavy', 4, 2);
+  const at = 2 * 86400;
+  const x = new Terminal(base);
+  const y = new Terminal({ ...base, fork: { at, id: 1 } });
+  x.advanceTo(at - 1);
+  y.advanceTo(at - 1);
+  assert.equal(x.completedOrders.length, y.completedOrders.length, 'same run before the fork');
+  assert.deepEqual(x.allEquipment().map((e) => e.state), y.allEquipment().map((e) => e.state));
+  x.advanceTo(at + 86400);
+  y.advanceTo(at + 86400);
+  const after = (s: Terminal) => s.equipmentEvents.filter((e) => e.kind === 'breakdown' && e.start > at).map((e) => `${e.eq.id}@${e.start}`);
+  assert.notDeepEqual(after(x), after(y), 'fresh breakdowns after the fork');
+  console.log('fork: same run before, different disruptions after');
+}

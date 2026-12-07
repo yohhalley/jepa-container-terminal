@@ -120,6 +120,13 @@ export interface SimConfig {
    * itself. What-ifs average over a few of these, since one decision changed shifts every later draw a little.
    */
   opsSeed: number;
+  /**
+   * Fork (noise floor, scripts/noise-floor.ts): from time `at`, the future is drawn afresh from stream `id`: each
+   * machine's breakdown, repair, refuel and handover draws, storms starting after `at`, crew turnout for shifts
+   * starting after `at`, and operational luck (handling times, slot choices). Everything before `at` is the same run.
+   * Vessel arrivals are left as planned.
+   */
+  fork: { at: number; id: number } | null;
   /** Planned QC moves per hour, used to size each service's berth window. */
   plannedQcMovesPerHour: number;
   /** Planned RTG moves per hour, used to say how many gangs the yard's work needs. */
@@ -204,6 +211,7 @@ export const DEFAULT_CONFIG: SimConfig = {
   fixes: { qcCover: false, rtgCover: false, spareRtgs: 0, minRepairMin: 30, only: null },
   closures: [],
   opsSeed: 0,
+  fork: null,
   plannedQcMovesPerHour: 25,
   plannedRtgMovesPerHour: 10,
   delay: { onTime: 0.55, late: 0.33, lateH: [2, 12], veryLateH: [12, 36] },

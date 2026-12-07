@@ -8,7 +8,11 @@
 // R2max = 1 - noise / Var(K) is the best R^2 any forecast of K can reach, and a window's slowdown is "signal" when
 // its replay mean is further than 2 sigma_noise(D) from the average of all weeks for that window.
 //
-// Usage: node --experimental-strip-types --no-warnings scripts/noise-floor.ts [seeds=20] [replays=8] [days=7] [out=docs/noise-floor.json] [scenarios=grounded,overlap,heavy] [jobs=4]
+// With --fork, each replay instead keeps the week up to a fork time (06:00 on days 2, 4, 6) and draws everything after
+// it afresh: breakdowns, storms, crew turnout and operational luck (SimConfig.fork). The spread then is what is
+// unknowable at the start of the shift or day, which is the honest ceiling for a forecast made at that moment.
+//
+// Usage: node --experimental-strip-types --no-warnings scripts/noise-floor.ts [--fork] [seeds=20] [replays=8] [days=7] [out] [scenarios=grounded,overlap,heavy] [jobs=4]
 // The first day is warm-up (the yard and berths fill from an empty start) and is left out.
 import { writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
@@ -72,6 +76,17 @@ export function runOne(scenario: string, seed: number, ops: number, days: number
   return { shift: kpis(sim, w.shift), day: kpis(sim, w.day) };
 }
 
+/** Fork mode: the same week up to `at`, then a fresh future (stream `id`). KPIs for the shift and the day after `at`. */
+export function runFork(scenario: string, seed: number, at: number, id: number) {
+  const sim = new Terminal({ ...scenarioConfig(scenario, seed, 2), fork: { at, id } });
+  sim.advanceTo(at + 86400);
+  const [shift, day] = kpis(sim, [[at, at + sim.cfg.shiftH * 3600], [at, at + 86400]]);
+  return { shift: [shift], day: [day] };
+}
+
+/** Fork times: 06:00 on days 2, 4 and 6 (each followed by a full day inside the week). */
+export const FORK_TIMES = [1.25, 3.25, 5.25].map((d) => d * 86400);
+
 const mean = (xs: number[]) => xs.reduce((a, x) => a + x, 0) / xs.length;
 const variance = (xs: number[]) => {
   const m = mean(xs);
@@ -121,18 +136,26 @@ export function decompose(values: number[][][]) {
 
 // ---------- CLI ----------
 const ONE = process.argv[2] === '--one';
+const FORK = process.argv.includes('--fork');
 if (ONE) {
   const [scenario, seed, replays, days] = process.argv.slice(3);
   const runs = [];
-  for (let r = 0; r < Number(replays); r++) runs.push(runOne(scenario, Number(seed), r, Number(days)));
+  for (let r = 0; r < Number(replays); r++) {
+    if (FORK) {
+      // One "run" per replay: KPIs after each fork time, as if they were windows of one week.
+      const parts = FORK_TIMES.map((at) => runFork(scenario, Number(seed), at, r + 1));
+      runs.push({ shift: parts.map((p) => p.shift[0]), day: parts.map((p) => p.day[0]) });
+    } else runs.push(runOne(scenario, Number(seed), r, Number(days)));
+  }
   process.stdout.write(JSON.stringify(runs));
 } else if (import.meta.url === `file://${process.argv[1]}`) {
-  const SEEDS = Number(process.argv[2] ?? 20);
-  const REPLAYS = Number(process.argv[3] ?? 8);
-  const DAYS = Number(process.argv[4] ?? 7);
-  const OUT = process.argv[5] ?? 'docs/noise-floor.json';
-  const SCENARIOS = (process.argv[6] ?? 'grounded,overlap,heavy').split(',');
-  const JOBS = Number(process.argv[7] ?? 4);
+  const args = process.argv.slice(2).filter((a) => a !== '--fork');
+  const SEEDS = Number(args[0] ?? 20);
+  const REPLAYS = Number(args[1] ?? 8);
+  const DAYS = Number(args[2] ?? 7);
+  const OUT = args[3] ?? (FORK ? 'docs/noise-floor-fork.json' : 'docs/noise-floor.json');
+  const SCENARIOS = (args[4] ?? 'grounded,overlap,heavy').split(',');
+  const JOBS = Number(args[5] ?? 4);
   const self = fileURLToPath(import.meta.url);
   const jobs: { scenario: string; seed: number }[] = [];
   for (const scenario of SCENARIOS) for (let seed = 1; seed <= SEEDS; seed++) jobs.push({ scenario, seed });
@@ -143,7 +166,7 @@ if (ONE) {
     while (next < jobs.length) {
       const j = jobs[next++];
       const out = await new Promise<string>((res, rej) =>
-        execFile(process.execPath, ['--experimental-strip-types', '--no-warnings', self, '--one', j.scenario, String(j.seed), String(REPLAYS), String(DAYS)], { maxBuffer: 1 << 28 }, (e, so) => (e ? rej(e) : res(so))),
+        execFile(process.execPath, ['--experimental-strip-types', '--no-warnings', self, '--one', j.scenario, String(j.seed), String(REPLAYS), String(DAYS), ...(FORK ? ['--fork'] : [])], { maxBuffer: 1 << 28 }, (e, so) => (e ? rej(e) : res(so))),
       );
       results.set(`${j.scenario}/${j.seed}`, JSON.parse(out));
       process.stderr.write(`\r${results.size}/${jobs.length} weeks (${REPLAYS} replays each), ${((performance.now() - t0) / 1000).toFixed(0)} s`);
@@ -152,7 +175,7 @@ if (ONE) {
   await Promise.all(Array.from({ length: JOBS }, worker));
   process.stderr.write('\n');
 
-  const report: any = { seeds: SEEDS, replays: REPLAYS, days: DAYS, warmupDays: 1, kpis: KPIS, scenarios: {} };
+  const report: any = { mode: FORK ? 'fork' : 'luck', seeds: SEEDS, replays: REPLAYS, days: DAYS, warmupDays: 1, forkTimes: FORK ? FORK_TIMES : undefined, kpis: KPIS, scenarios: {} };
   const lines: string[] = [];
   for (const scenario of SCENARIOS) {
     report.scenarios[scenario] = {};
@@ -170,5 +193,5 @@ if (ONE) {
   console.log('| Scenario | Window | KPI | Mean | SD total | SD noise | Noise share | R2 max | Detectable |');
   console.log('|---|---|---|---|---|---|---|---|---|');
   for (const l of lines) console.log(l);
-  console.log(`\n${jobs.length * REPLAYS} runs in ${((performance.now() - t0) / 1000).toFixed(0)} s -> ${OUT}`);
+  console.log(`\n${jobs.length * REPLAYS * (FORK ? FORK_TIMES.length : 1)} runs in ${((performance.now() - t0) / 1000).toFixed(0)} s -> ${OUT}`);
 }
