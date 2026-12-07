@@ -14,12 +14,13 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --no-warnings test/sim.test.ts && node --experimental-strip-types --no-warnings test/graph.test.ts && node --experimental-strip-types --no-warnings test/knockon.test.ts && node --experimental-strip-types --no-warnings test/fixes.test.ts && node --experimental-strip-types --no-warnings test/trace-gaps.test.ts && node --experimental-strip-types --no-warnings test/reports.test.ts && node --experimental-strip-types --no-warnings test/stores.test.ts && node --experimental-strip-types --no-warnings test/layout.test.ts && node --experimental-strip-types --no-warnings test/frames.test.ts",
+    "test": "node --experimental-strip-types --no-warnings test/sim.test.ts && node --experimental-strip-types --no-warnings test/graph.test.ts && node --experimental-strip-types --no-warnings test/knockon.test.ts && node --experimental-strip-types --no-warnings test/fixes.test.ts && node --experimental-strip-types --no-warnings test/trace-gaps.test.ts && node --experimental-strip-types --no-warnings test/reports.test.ts && node --experimental-strip-types --no-warnings test/stores.test.ts && node --experimental-strip-types --no-warnings test/layout.test.ts && node --experimental-strip-types --no-warnings test/frames.test.ts && node --experimental-strip-types --no-warnings test/noise-floor.test.ts",
     "stores": "node --experimental-strip-types --no-warnings scripts/build-stores.ts 3",
     "stores:day": "node --experimental-strip-types --no-warnings scripts/build-stores.ts 1 dir grounded demo-day",
     "score": "node --experimental-strip-types --no-warnings scripts/score.ts 20 2",
     "frames": "node --experimental-strip-types --no-warnings scripts/export-frames.ts 20 7",
-    "frames:smoke": "node --experimental-strip-types --no-warnings scripts/export-frames.ts 1 1 1 data/frames-smoke grounded"
+    "frames:smoke": "node --experimental-strip-types --no-warnings scripts/export-frames.ts 1 1 1 data/frames-smoke grounded",
+    "noise-floor": "node --experimental-strip-types --no-warnings scripts/noise-floor.ts 20 8 7"
   },
   "devDependencies": {
     "@types/node": "22.10.2",
