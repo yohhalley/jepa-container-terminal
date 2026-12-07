@@ -7,3 +7,5 @@ public/relate/
 .env.local
 data/
 !stores/**/wal/*.log
+__pycache__/
+*.pyc
