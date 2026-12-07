@@ -1,4 +1,10 @@
-# Container terminal delay graph
+# JEPA container terminal
+
+This repository builds a terminal world model (a JEPA) on top of the [container terminal delay graph](https://github.com/Neo4j-Hackaton/container-terminal-delay-graph) simulator, which it was cloned from. The simulator is the "video stream": every simulated minute becomes a frame of what a terminal operating system and equipment control system can see, and the JEPA learns from those frames to forecast congestion and delays. The simulator's answer key (who waited for whom, the root cause of every alarm) is kept apart and only used to grade the model. See [Frames for the JEPA](#frames-for-the-jepa).
+
+The rest of this README describes the simulator as it was built for the hackathon.
+
+## Container terminal delay graph
 
 A transshipment hub simulator with a live terminal map, built for the [Relate by Neo4j hackathon](https://relate.devpost.com/). Vessels arrive and leave, quay cranes (QCs), terminal trucks and RTGs move boxes between ships and the yard, and every piece of equipment can break down, run out of fuel or stop for a shift handover. Delays spread from machine to machine. The goal is to trace an alarm back to the disruption that started the chain, and forward to what it will hold up next.
 
@@ -231,6 +237,25 @@ Every type with its properties, the TIC 4.0 mapping and a diagram are in [docs/o
 ### Delay chains
 Whenever a machine waits, it records what it is waiting for: a truck waits for an RTG, a QC waits for the next truck in its pool, a truck waits for a QC, a truck waits for a box that is still on another vessel. When that vessel is late, the chain ends at the vessel visit ("SAM-W2 still discharging, arrived 33.4 h late"). The app only shows what is known at the time: before a late vessel arrives you see how overdue it is so far, not its final delay. The map draws these "waits for" links as red arrows (the simulator's view). A broken, refuelling or handing-over machine at the end of a chain gets a red halo. Every task, wait, state change, breakdown, refuel and alarm is also kept in logs (`tasks`, `waits`, `states`, `equipmentEvents`, `alarms`). The relate graph is built from these logs, but only from what a terminal could observe: who a wait was for is left out and inferred in the graph (see *The graph sees facts* above).
 
+## Frames for the JEPA
+
+`npm run frames` runs the simulator headless and writes one frame a minute for 3 scenarios × 20 seeds × 7 days (about 600,000 frames, 2.6 GB, about 5 minutes on a laptop) to `data/frames/`. Arguments: `scripts/export-frames.ts [seeds] [days] [firstSeed] [out] [scenarios] [stepS]`. `npm run frames:smoke` writes one day to check the setup.
+
+Each frame holds:
+
+| Array | Shape | What |
+|---|---|---|
+| `block.f32` | T × 46 × 18 | per yard block: fill, boxes due out in 6 h and 24 h, trucks waiting and for how long, RTG queue, the block's RTG (present, state, fuel, moves per hour), closed |
+| `berth.f32` | T × 4 × 27 | per berth: vessel moves left, rate, time alongside, planned stay left, forecast overrun, arrival delay, its QCs' and trucks' states, truck queue |
+| `context.f32` | T × 39 | time of day and week, shift, storm and wind, crews present, vessels at anchorage and expected in 6 h and 24 h with their moves and announced delays, yard fill, state shares per machine kind |
+| `eq_state.u8`, `eq_fuel.u8`, `eq_pos.i16` | T × 108 (× 2) | every machine's state, fuel and position |
+
+Feature names, shapes and block and berth geometry are in each run's `frames/meta.json`; `python/terminal_frames.py` loads a run with numpy (memory-mapped) and groups frames into tubelets. Copy `data/frames/` to the GPU machine, or run the exporter there (Node 22.6 or later).
+
+**What never goes into a frame.** Only what a TOS or ECS would log: never who a machine waits for, state reasons, alarm chains, `explain()`, the disruption log, bad stowage plans, which boxes need restows or have jammed twistlocks, when a machine will break down next, or the alarms themselves. Those go to `labels/labels.json` (alarms with their root cause, disruptions, rolled cargo, vessel outcomes), for grading probes and as forecasting targets. `test/frames.test.ts` checks it: it scrambles the answer key and rebuilds the frame, which must not change, and it checks that frames read back from disk match frames rebuilt from a fresh run and the live machine states and positions.
+
+Vessel arrival times are the schedule until 24 h before a vessel is due, then the announced ETA.
+
 ## Code
 
 | Path | What |
@@ -259,6 +284,7 @@ Whenever a machine waits, it records what it is waiting for: a truck waits for a
 | `test/graph.test.ts` | graph export into relate (Node), inferred waits against the simulator's ground truth, example queries and traces |
 | `scripts/score.ts` | scoring the delay trace against the simulator's answer key (`npm run score`, [docs/scoring.md](docs/scoring.md)) |
 | `test/knockon.test.ts`, `test/fixes.test.ts`, `test/reports.test.ts` | cross-vessel knock-on; fixes on every scenario and "Try the fix"; reports and the verdict |
+| `src/frames/frame.ts`, `scripts/export-frames.ts`, `python/terminal_frames.py` | frames for the JEPA: features, headless exporter, numpy loader; checked by `test/frames.test.ts` |
 | `test/stores.test.ts`, `scripts/build-stores.ts` | the committed relate stores: built by `npm run stores`, opened and queried by the test |
 
 The simulation runs on the main thread: two simulated weeks take well under a second in Node.
